@@ -356,14 +356,14 @@ with t1:
         from datetime import date as _dt_c
         _now_c = _dt_c.today()
         if "Year" in camp_df.columns and "Month" in camp_df.columns:
-            camp_df["Year"]  = pd.to_numeric(camp_df["Year"],  errors="coerce").fillna(0).astype(int)
-            camp_df["Month"] = pd.to_numeric(camp_df["Month"], errors="coerce").fillna(0).astype(int)
-            _filtered = camp_df[(camp_df["Year"]==_now_c.year) & (camp_df["Month"]==_now_c.month)]
+            camp_df["Year"]  = pd.to_numeric(camp_df["Year"].astype(str).str.strip().str.replace(r'\.0$','',regex=True), errors="coerce").fillna(0).astype(int)
+            camp_df["Month"] = pd.to_numeric(camp_df["Month"].astype(str).str.strip().str.replace(r'\.0$','',regex=True), errors="coerce").fillna(0).astype(int)
+            _filtered = camp_df[(camp_df["Year"]==int(_now_c.year)) & (camp_df["Month"]==int(_now_c.month))]
             if len(_filtered) > 0:
                 camp_df = _filtered
             else:
-                max_yr = camp_df["Year"].max()
-                max_mo = camp_df[camp_df["Year"]==max_yr]["Month"].max()
+                max_yr = int(camp_df["Year"].max())
+                max_mo = int(camp_df[camp_df["Year"]==max_yr]["Month"].max())
                 camp_df = camp_df[(camp_df["Year"]==max_yr)&(camp_df["Month"]==max_mo)]
         camp_df = camp_df.groupby("Campaign Objective").agg({
             "Spend ($)":"sum","CRM Leads":"sum",
