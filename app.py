@@ -423,6 +423,16 @@ with t2:
     all_years = sorted(raw["Year"].dropna().unique().tolist()) if "Year" in raw.columns else [2026]
     all_years = [int(y) for y in all_years if str(y).strip() not in ["","nan"]]
 
+    # Default "To Month" to last month with actual data, not calendar month
+    _last_year = all_years[-1] if all_years else 2026
+    if "Year" in raw.columns and "Month" in raw.columns:
+        _last_yr_data = raw[pd.to_numeric(raw["Year"], errors="coerce") == _last_year]
+        _last_month_num = int(pd.to_numeric(_last_yr_data["Month"], errors="coerce").dropna().max()) if len(_last_yr_data) > 0 else 11
+    else:
+        _last_month_num = 11
+    _last_month_num = max(1, min(12, _last_month_num))  # clamp 1-12
+    _to_month_default_idx = _last_month_num - 1  # 0-based index into MONTHS
+
     dc1,dc2,dc3,dc4,dc5 = st.columns([2,2,0.3,2,2])
     with dc1:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>From Month</p>", unsafe_allow_html=True)
@@ -434,7 +444,7 @@ with t2:
         st.markdown("<p style='margin-top:22px;color:#6b7280;font-size:13px'>to</p>", unsafe_allow_html=True)
     with dc4:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>To Month</p>", unsafe_allow_html=True)
-        t_to_month = st.selectbox("TM", MONTHS, index=len(MONTHS)-1, label_visibility="collapsed", key="t_to_month")
+        t_to_month = st.selectbox("TM", MONTHS, index=_to_month_default_idx, label_visibility="collapsed", key="t_to_month")
     with dc5:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>To Year</p>", unsafe_allow_html=True)
         t_to_year = st.selectbox("TY", all_years, index=len(all_years)-1, label_visibility="collapsed", key="t_to_year")
@@ -633,6 +643,14 @@ with t3:
     all_years_t3 = sorted([int(y) for y in data["Campaign Performance"]["Year"].dropna().unique().tolist()])
     if not all_years_t3: all_years_t3 = [2026]
 
+    # Default "To Month" to last month with actual data, not calendar month
+    _t3_last_year = all_years_t3[-1]
+    _t3_cp = data["Campaign Performance"]
+    _t3_last_yr_data = _t3_cp[pd.to_numeric(_t3_cp["Year"], errors="coerce") == _t3_last_year]
+    _t3_last_month_num = int(pd.to_numeric(_t3_last_yr_data["Month"], errors="coerce").dropna().max()) if len(_t3_last_yr_data) > 0 else 11
+    _t3_last_month_num = max(1, min(12, _t3_last_month_num))
+    _t3_to_month_idx = _t3_last_month_num - 1  # 0-based index
+
     tc1,tc2,tc3,tc4,tc5 = st.columns([2,2,0.3,2,2])
     with tc1:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>From Month</p>", unsafe_allow_html=True)
@@ -644,7 +662,7 @@ with t3:
         st.markdown("<p style='margin-top:22px;color:#6b7280;font-size:13px'>to</p>", unsafe_allow_html=True)
     with tc4:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>To Month</p>", unsafe_allow_html=True)
-        t3_tm = st.selectbox("t3tm", MONTHS_T3, index=len(MONTHS_T3)-1, label_visibility="collapsed", key="t3_tm")
+        t3_tm = st.selectbox("t3tm", MONTHS_T3, index=_t3_to_month_idx, label_visibility="collapsed", key="t3_tm")
     with tc5:
         st.markdown("<p style='font-size:0.72rem;color:#6b7280;margin-bottom:3px'>To Year</p>", unsafe_allow_html=True)
         t3_ty = st.selectbox("t3ty", all_years_t3, index=len(all_years_t3)-1, label_visibility="collapsed", key="t3_ty")
@@ -726,7 +744,7 @@ with t3:
     # Build trend for each campaign and total
     def get_trend(camp_name=None):
         d = {}
-        for field, col in [("leads","CRM Leads"),("cost","Spend ($)"),("apt","Appointments"),("cust","Customers"),("sales","Sales Amount ($)")]:
+        for field, col in [("leads","CRM Leads"),("cost","Spend ($)"),("apt","Appointments"),("cust","Customers"),("sales","Sales Amount ($)"),("clicks","Clicks"),("conversions","Conversions")]:
             vals = []
             for yr, mo in sel_months:
                 if camp_name:
@@ -806,8 +824,10 @@ tr.sel td{background:#dbeafe!important;}
     </div>
   </div>
   <div class="mt">
-    <button class="mb on" onclick="sm('leads',this)">Leads</button>
-    <button class="mb" onclick="sm('cost',this)">Spend</button>
+    <button class="mb on" onclick="sm('cost',this)">Spend</button>
+    <button class="mb" onclick="sm('clicks',this)">Clicks</button>
+    <button class="mb" onclick="sm('conversions',this)">Conversions</button>
+    <button class="mb" onclick="sm('leads',this)">Leads</button>
     <button class="mb" onclick="sm('apt',this)">APT</button>
     <button class="mb" onclick="sm('cust',this)">Customers</button>
     <button class="mb" onclick="sm('sales',this)">Sales</button>
@@ -820,7 +840,7 @@ tr.sel td{background:#dbeafe!important;}
 var D="""
 
     html_part2 = """;
-var sk='__total__',cm='leads',ch=null;
+var sk='__total__',cm='cost',ch=null;
 function sel(row,key){
   if(sk===key){sk='__total__';document.querySelectorAll('tr').forEach(function(r){r.classList.remove('sel');});}
   else{document.querySelectorAll('tr').forEach(function(r){r.classList.remove('sel');});row.classList.add('sel');sk=key;}
@@ -831,13 +851,22 @@ function sm(m,btn){cm=m;document.querySelectorAll('.mb').forEach(function(b){b.c
 function draw(){
   var t=D.trends[sk]||D.trends['__total__'];
   var isR=cm==='roi';
+  var isCurrency=cm==='cost'||cm==='sales';
   if(ch){ch.destroy();ch=null;}
   ch=new Chart(document.getElementById('cc'),{type:'line',data:{labels:D.labels,datasets:[
     {data:t[cm]||[],borderColor:'#1877F2',backgroundColor:'rgba(24,119,242,0.08)',fill:true,tension:0.3,pointRadius:3}
   ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
-    tooltip:{callbacks:{label:function(c){return isR?' '+c.parsed.y.toFixed(1)+'%':' '+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});}}}},
+    tooltip:{callbacks:{label:function(c){
+      if(isR) return ' '+c.parsed.y.toFixed(1)+'%';
+      if(isCurrency) return ' $'+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});
+      return ' '+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});
+    }}}},
     scales:{x:{ticks:{font:{size:10},maxRotation:45,autoSkip:true},grid:{display:false}},
-            y:{min:0,ticks:{font:{size:10},callback:function(v){return isR?v.toFixed(0)+'%':v.toLocaleString();}},grid:{color:'#f3f4f6'}}}}});
+            y:{min:0,ticks:{font:{size:10},callback:function(v){
+              if(isR) return v.toFixed(0)+'%';
+              if(isCurrency) return '$'+v.toLocaleString();
+              return v.toLocaleString();
+            }},grid:{color:'#f3f4f6'}}}}});
 }
 draw();
 </script>"""
