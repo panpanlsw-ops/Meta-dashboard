@@ -810,8 +810,9 @@ th:first-child{text-align:left;color:#fff;}
 tr.sel td{background:#dbeafe!important;}
 .cb{background:#fff;border:0.5px solid #e5e7eb;border-radius:10px;padding:14px;margin-top:20px;}
 .mt{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
-.mb{font-size:11px;padding:4px 12px;border-radius:6px;border:0.5px solid #e5e7eb;cursor:pointer;background:#fff;color:#6b7280;font-weight:500;}
-.mb.on{background:#111827;color:#fff;border-color:#111827;}
+.mb,.md{font-size:11px;padding:4px 12px;border-radius:6px;border:0.5px solid #e5e7eb;cursor:pointer;background:#fff;color:#6b7280;font-weight:500;}
+.mb.on,.md.on{background:#111827;color:#fff;border-color:#111827;}
+.md{font-weight:600;}
 </style>
 <div style="overflow-x:auto;">
 <table>
@@ -830,6 +831,10 @@ tr.sel td{background:#dbeafe!important;}
     </div>
   </div>
   <div class="mt">
+    <button class="md on" onclick="sd('abs',this)">Totals</button>
+    <button class="md" onclick="sd('rate',this)">Rates</button>
+  </div>
+  <div class="mt" id="g_abs">
     <button class="mb on" onclick="sm('cost',this)">Spend</button>
     <button class="mb" onclick="sm('clicks',this)">Clicks</button>
     <button class="mb" onclick="sm('conversions',this)">Conversions</button>
@@ -838,6 +843,13 @@ tr.sel td{background:#dbeafe!important;}
     <button class="mb" onclick="sm('cust',this)">Customers</button>
     <button class="mb" onclick="sm('sales',this)">Sales</button>
     <button class="mb" onclick="sm('roi',this)">ROI %</button>
+  </div>
+  <div class="mt" id="g_rate" style="display:none;">
+    <button class="mb" onclick="sm('r_cc',this)">Conversions / Clicks</button>
+    <button class="mb" onclick="sm('r_lc',this)">Leads / Conversions</button>
+    <button class="mb" onclick="sm('r_al',this)">APT / Leads</button>
+    <button class="mb" onclick="sm('r_ca',this)">Customers / APT</button>
+    <button class="mb" onclick="sm('r_cl',this)">Customers / Leads</button>
   </div>
   <div style="position:relative;height:260px;"><canvas id="cc"></canvas></div>
 </div>
@@ -854,22 +866,37 @@ function sel(row,key){
   draw();
 }
 function sm(m,btn){cm=m;document.querySelectorAll('.mb').forEach(function(b){b.classList.remove('on');});btn.classList.add('on');draw();}
+var RATES={r_cc:['conversions','clicks'],r_lc:['leads','conversions'],r_al:['apt','leads'],r_ca:['cust','apt'],r_cl:['cust','leads']};
+function sd(d,btn){
+  document.querySelectorAll('.md').forEach(function(b){b.classList.remove('on');});
+  btn.classList.add('on');
+  document.getElementById('g_abs').style.display=(d==='abs'?'flex':'none');
+  document.getElementById('g_rate').style.display=(d==='rate'?'flex':'none');
+  document.querySelector('#g_'+d+' .mb').click();
+}
 function draw(){
   var t=D.trends[sk]||D.trends['__total__'];
-  var isR=cm==='roi';
+  var isRate=cm.indexOf('r_')===0;
+  var isR=cm==='roi'||isRate;
+  var dec=isRate?1:0;
   var isCurrency=cm==='cost'||cm==='sales';
+  var series;
+  if(isRate){
+    var p=RATES[cm];
+    series=(t[p[0]]||[]).map(function(v,i){var d=(t[p[1]]||[])[i]||0;return d>0?v/d*100:0;});
+  } else {series=t[cm]||[];}
   if(ch){ch.destroy();ch=null;}
   ch=new Chart(document.getElementById('cc'),{type:'line',data:{labels:D.labels,datasets:[
-    {data:t[cm]||[],borderColor:'#1877F2',backgroundColor:'rgba(24,119,242,0.08)',fill:true,tension:0.3,pointRadius:3}
+    {data:series,borderColor:'#1877F2',backgroundColor:'rgba(24,119,242,0.08)',fill:true,tension:0.3,pointRadius:3}
   ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
     tooltip:{callbacks:{label:function(c){
-      if(isR) return ' '+c.parsed.y.toFixed(1)+'%';
+      if(isR) return ' '+c.parsed.y.toFixed(isRate?2:1)+'%';
       if(isCurrency) return ' $'+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});
       return ' '+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});
     }}}},
     scales:{x:{ticks:{font:{size:10},maxRotation:45,autoSkip:true},grid:{display:false}},
             y:{min:0,ticks:{font:{size:10},callback:function(v){
-              if(isR) return v.toFixed(0)+'%';
+              if(isR) return v.toFixed(dec)+'%';
               if(isCurrency) return '$'+v.toLocaleString();
               return v.toLocaleString();
             }},grid:{color:'#f3f4f6'}}}}});
