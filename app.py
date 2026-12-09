@@ -676,6 +676,12 @@ with t3:
     full_df = data["Campaign Performance"].copy()
     full_df["Year"]  = pd.to_numeric(full_df["Year"],  errors="coerce").fillna(0).astype(int)
     full_df["Month"] = pd.to_numeric(full_df["Month"], errors="coerce").fillna(0).astype(int)
+    # Impressions/Clicks/Conversions may arrive as text or blank from Sheets
+    for _c in ["Impressions", "Clicks", "Conversions"]:
+        if _c in full_df.columns:
+            full_df[_c] = pd.to_numeric(
+                full_df[_c].astype(str).str.replace("[$,]", "", regex=True).str.strip(),
+                errors="coerce").fillna(0)
     camp_col = "Campaign Objective" if "Campaign Objective" in full_df.columns else "Campaign"
     # Clean URL-encoded names in full_df too (used for chart trends)
     full_df[camp_col] = full_df[camp_col].apply(lambda s: 'Other' if '+' in str(s) or '%' in str(s) or str(s).strip() in ['0','','nan','Unknown campaign'] else str(s))
