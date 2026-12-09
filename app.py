@@ -630,7 +630,7 @@ with t2:
                  for _,r in terr.iterrows()) if not t_detail.empty and "Territory" in t_detail.columns else 0
     tbl_height = max(400, (n_terr+2)*38 + n_camp*34)
     # Cap height (collapsed rows + room for one expanded office); extra rows scroll inside
-    tbl_height = min(tbl_height, (n_terr+2)*38 + 320)
+    tbl_height = 32 + 32*(n_terr+1) + 12  # header + total row + territory rows; expanded rows scroll inside
     components.html(html, height=tbl_height, scrolling=True)
 
     # ── Territory trend chart: NST vs CDR vs everyone else ────────
