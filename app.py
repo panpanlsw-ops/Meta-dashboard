@@ -689,19 +689,24 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script>
 var D=""" + _terr_json + """;
-var cm='leads',ch=null;
+var cm='leads',ch=null,hid={};
 var COL={'National Sales Team':'#1877F2','CDR':'#ec4899','All Others':'#22c55e','Total':'#9ca3af'};
 function sm(m,btn){cm=m;document.querySelectorAll('.mb').forEach(function(b){b.classList.remove('on');});btn.classList.add('on');draw();}
 function draw(){
   var cur=cm==='sales';
   var ds=Object.keys(D.m[cm]).map(function(g){
-    return {label:g,data:D.m[cm][g],borderColor:COL[g],backgroundColor:COL[g],fill:false,tension:0.3,
+    return {label:g,hidden:!!hid[g],data:D.m[cm][g],borderColor:COL[g],backgroundColor:COL[g],fill:false,tension:0.3,
             pointRadius:3,borderWidth:g==='Total'?1.5:2,borderDash:g==='Total'?[5,4]:[]};
   });
   if(ch){ch.destroy();ch=null;}
   ch=new Chart(document.getElementById('tc'),{type:'line',data:{labels:D.labels,datasets:ds},
     options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:true,position:'top',labels:{boxWidth:12,font:{size:11}}},
+      plugins:{legend:{display:true,position:'top',labels:{boxWidth:12,font:{size:11}},
+        onClick:function(e,item,legend){
+          var g=item.text; hid[g]=!hid[g];
+          legend.chart.setDatasetVisibility(item.datasetIndex,!hid[g]);
+          legend.chart.update();
+        }},
         tooltip:{mode:'index',intersect:false,callbacks:{label:function(c){
           return ' '+c.dataset.label+': '+(cur?'$':'')+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});}}}},
       interaction:{mode:'index',intersect:false},
