@@ -631,6 +631,84 @@ with t2:
     tbl_height = max(400, (n_terr+2)*38 + n_camp*34)
     components.html(html, height=tbl_height, scrolling=True)
 
+    # ── Territory trend chart: NST vs CDR vs everyone else ────────
+    st.markdown(
+        '<div style="font-size:0.9rem;font-weight:600;color:#111827;margin:18px 0 8px">'
+        'Territory Trend — NST, CDR &amp; Others</div>', unsafe_allow_html=True)
+
+    _sel = []
+    _y, _m = t_from_year, t_from_m
+    while (_y < t_to_year) or (_y == t_to_year and _m <= t_to_m):
+        _sel.append((_y, _m))
+        _m += 1
+        if _m > 12: _m = 1; _y += 1
+    _labels = [f"{MONTHS[mo-1]} {yr}" for yr, mo in _sel]
+
+    _metric_cols = [("leads","Unique Leads"),("newleads","New Leads"),("apt","Appointments"),
+                    ("cust","Customers"),("sales","Sales Amount ($)")]
+    _groups = {
+        "National Sales Team": lambda s: s == "National Sales Team",
+        "CDR":                 lambda s: s == "CDR",
+        "All Others":          lambda s: ~s.isin(["National Sales Team", "CDR"]),
+        "Total":               lambda s: s.notna(),
+    }
+    _terr_trend = {}
+    for _key, _col in _metric_cols:
+        _terr_trend[_key] = {}
+        for _g, _fn in _groups.items():
+            _vals = []
+            for yr, mo in _sel:
+                _sub = tdf[(tdf["Year"] == yr) & (tdf["Month"] == mo)]
+                _sub = _sub[_fn(_sub["Territory"])]
+                _vals.append(float(_sub[_col].sum()) if _col in _sub.columns else 0)
+            _terr_trend[_key][_g] = _vals
+    import json
+    _terr_json = json.dumps({"labels": _labels, "m": _terr_trend})
+
+    _terr_html = """
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+.cb{background:#fff;border:0.5px solid #e5e7eb;border-radius:10px;padding:14px;}
+.mt{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
+.mb{font-size:11px;padding:4px 12px;border-radius:6px;border:0.5px solid #e5e7eb;cursor:pointer;background:#fff;color:#6b7280;font-weight:500;}
+.mb.on{background:#111827;color:#fff;border-color:#111827;}
+</style>
+<div class="cb">
+  <div class="mt">
+    <button class="mb on" onclick="sm('leads',this)">Leads</button>
+    <button class="mb" onclick="sm('newleads',this)">New Leads</button>
+    <button class="mb" onclick="sm('apt',this)">APT</button>
+    <button class="mb" onclick="sm('cust',this)">Customers</button>
+    <button class="mb" onclick="sm('sales',this)">Sales</button>
+  </div>
+  <div style="position:relative;height:300px;"><canvas id="tc"></canvas></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+var D=""" + _terr_json + """;
+var cm='leads',ch=null;
+var COL={'National Sales Team':'#1877F2','CDR':'#ec4899','All Others':'#22c55e','Total':'#9ca3af'};
+function sm(m,btn){cm=m;document.querySelectorAll('.mb').forEach(function(b){b.classList.remove('on');});btn.classList.add('on');draw();}
+function draw(){
+  var cur=cm==='sales';
+  var ds=Object.keys(D.m[cm]).map(function(g){
+    return {label:g,data:D.m[cm][g],borderColor:COL[g],backgroundColor:COL[g],fill:false,tension:0.3,
+            pointRadius:3,borderWidth:g==='Total'?1.5:2,borderDash:g==='Total'?[5,4]:[]};
+  });
+  if(ch){ch.destroy();ch=null;}
+  ch=new Chart(document.getElementById('tc'),{type:'line',data:{labels:D.labels,datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:true,position:'top',labels:{boxWidth:12,font:{size:11}}},
+        tooltip:{mode:'index',intersect:false,callbacks:{label:function(c){
+          return ' '+c.dataset.label+': '+(cur?'$':'')+c.parsed.y.toLocaleString(undefined,{maximumFractionDigits:0});}}}},
+      interaction:{mode:'index',intersect:false},
+      scales:{x:{ticks:{font:{size:10},maxRotation:45,autoSkip:true},grid:{display:false}},
+              y:{min:0,ticks:{font:{size:10},callback:function(v){return (cur?'$':'')+v.toLocaleString();}},grid:{color:'#f3f4f6'}}}}});
+}
+draw();
+</script>"""
+    components.html(_terr_html, height=400, scrolling=False)
+
 with t3:
     import json
 
