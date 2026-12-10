@@ -211,6 +211,15 @@ try:
             ["CRM Leads","Appointments","Customers",
              "Sales Amount ($)","Spend ($)","Year","Month"])
 
+    # Refund columns (raw counts/amounts; rates are recomputed from sums so any date range is correct)
+    REFUND_COLS = ["ordered_leads","refunded_leads","gross_order_amount","cancelled_amount"]
+    for _k in ["Campaign Performance","Territory Summary","Territory Detail","Overview"]:
+        if _k in data:
+            for _c in REFUND_COLS:
+                if _c not in data[_k].columns:
+                    data[_k][_c] = 0
+            data[_k] = clean_numeric(data[_k], REFUND_COLS)
+
 except Exception as e:
     data={}
     st.error(f"❌ Error loading data: {e}")
@@ -367,7 +376,8 @@ with t1:
                 camp_df = camp_df[(camp_df["Year"]==max_yr)&(camp_df["Month"]==max_mo)]
         camp_df = camp_df.groupby("Campaign Objective").agg({
             "Spend ($)":"sum","CRM Leads":"sum",
-            "Appointments":"sum","Customers":"sum","Sales Amount ($)":"sum"
+            "Appointments":"sum","Customers":"sum","Sales Amount ($)":"sum",
+            **{c:"sum" for c in REFUND_COLS}
         }).reset_index()
         opts=["All Campaigns"]+list(camp_df["Campaign Objective"].unique())
         sel = "All Campaigns"
@@ -400,6 +410,8 @@ with t1:
         raw = fd.copy()
         tb["Cost/APT"] = raw.apply(lambda r: fc(r["Spend ($)"]/r["Appointments"]) if pd.notna(r.get("Appointments")) and r["Appointments"]>0 else "—", axis=1)
         tb["APT/Leads"] = raw.apply(lambda r: f'{r["Appointments"]/r["CRM Leads"]*100:.1f}%' if pd.notna(r.get("CRM Leads")) and r["CRM Leads"]>0 and pd.notna(r.get("Appointments")) and r["Appointments"]>0 else "—", axis=1)
+        tb["Refund %"]  = raw.apply(lambda r: f'{r["refunded_leads"]/r["ordered_leads"]*100:.1f}%' if r["ordered_leads"]>0 else "—", axis=1)
+        tb["$ Refund %"] = raw.apply(lambda r: f'{r["cancelled_amount"]/r["gross_order_amount"]*100:.1f}%' if r["gross_order_amount"]>0 else "—", axis=1)
         tb["Spend ($)"]=tb["Spend ($)"].apply(fc)
         for col in ["CRM Leads","Customers"]:
             if col in tb.columns:
@@ -472,6 +484,7 @@ with t2:
     terr = tdf.groupby("Territory").agg({
         "Unique Leads":"sum","New Leads":"sum","Appointments":"sum","Quote":"sum",
         "Customers":"sum","Sales Amount ($)":"sum",
+        **{c:"sum" for c in REFUND_COLS},
     }).reset_index()
     tot = terr.sum(numeric_only=True)
 
@@ -483,6 +496,8 @@ with t2:
     terr["APT/Leads"]   = (terr["Appointments"]     / terr["Unique Leads"].replace(0,1)   * 100).round(2)
     terr["Order/APT"]   = (terr["Customers"]        / terr["Appointments"].replace(0,1)   * 100).round(2)
     terr["Order/Leads"] = (terr["Customers"]        / terr["Unique Leads"].replace(0,1)   * 100).round(2)
+    terr["Refund %"]   = (terr["refunded_leads"]  / terr["ordered_leads"].replace(0,1)       * 100).round(2)
+    terr["$ Refund %"] = (terr["cancelled_amount"] / terr["gross_order_amount"].replace(0,1) * 100).round(2)
     terr = terr.sort_values(["Unique Leads","Sales Amount ($)"], ascending=[False,False])
 
     ul  = int(tot["Unique Leads"])
@@ -490,6 +505,7 @@ with t2:
     cu  = int(tot["Customers"])
     sal = tot["Sales Amount ($)"]
     ap  = round(apt/ul*100) if ul else 0
+    rf_all = tot["refunded_leads"]/tot["ordered_leads"]*100 if tot["ordered_leads"] else 0
 
     # ── KPI strip ─────────────────────────────────────────────────
     def tcell(color, label, value):
@@ -499,12 +515,13 @@ with t2:
                 f'<div style="font-size:1.3rem;font-weight:700;color:#111827">{value}</div></div>')
 
     st.markdown(
-        '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px">' +
+        '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:20px">' +
         tcell("#1877F2","Total Leads",  fn(ul))  +
         tcell("#06b6d4","Appointments", fn(apt)) +
         tcell("#ec4899","Customers",    fn(cu))  +
         tcell("#22c55e","Total Sales",  fc(sal)) +
         tcell("#f59e0b","APT / Leads",  f"{ap}%") +
+        tcell("#ef4444","Refund Rate",  f"{rf_all:.1f}%") +
         '</div>', unsafe_allow_html=True)
 
     # ── Table header ──────────────────────────────────────────────
@@ -527,6 +544,8 @@ with t2:
     al_tot = round(tot["Appointments"]/tot["Unique Leads"]*100,1) if tot["Unique Leads"] else 0
     oa_tot = round(tot["Customers"]/tot["Appointments"]*100,1)   if tot["Appointments"] else 0
     ol_tot = round(tot["Customers"]/tot["Unique Leads"]*100,1)   if tot["Unique Leads"] else 0
+    rf_tot = round(tot["refunded_leads"]/tot["ordered_leads"]*100,1)          if tot["ordered_leads"] else 0
+    rd_tot = round(tot["cancelled_amount"]/tot["gross_order_amount"]*100,1)   if tot["gross_order_amount"] else 0
 
     html = """<style>
     body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
@@ -552,6 +571,7 @@ with t2:
       <th>Customers</th><th>Sales Amount</th>
       <th>Leads %</th><th>Sales %</th>
       <th>APT/Leads</th><th>Order/APT</th><th>Order/Leads</th>
+      <th>Refund %</th><th>$ Refund %</th>
     </tr></thead><tbody>"""
 
     # Total row
@@ -560,7 +580,8 @@ with t2:
              f'<td>{fn(tot["Appointments"])}</td><td>{fn(tot.get("Quote",0))}</td>' +
              f'<td>{fn(tot["Customers"])}</td><td>{fc(tot["Sales Amount ($)"])}</td>' +
              f'<td>{bar(100,"#1877F2")}</td><td>{bar(100,"#22c55e")}</td>' +
-             f'<td>{al_tot:.1f}%</td><td>{oa_tot:.1f}%</td><td>{ol_tot:.1f}%</td></tr>')
+             f'<td>{al_tot:.1f}%</td><td>{oa_tot:.1f}%</td><td>{ol_tot:.1f}%</td>' +
+             f'<td>{rf_tot:.1f}%</td><td>{rd_tot:.1f}%</td></tr>')
 
     # Territory rows with campaign breakdown
     t_detail = data.get("Territory Detail", pd.DataFrame())
@@ -581,6 +602,8 @@ with t2:
         al    = float(r.get("APT/Leads", 0))
         oa    = float(r.get("Order/APT", 0))
         ol    = float(r.get("Order/Leads", 0))
+        rf    = float(r.get("Refund %", 0))
+        rd    = float(r.get("$ Refund %", 0))
 
         html += (f'<tr onclick="tog(\'{tid}\')" style="cursor:pointer">' +
                  f'<td><span class="arrow" id="{tid}-a">▶</span><b>{r["Territory"]}</b></td>' +
@@ -588,13 +611,15 @@ with t2:
                  f'<td>{int(r["Appointments"])}</td><td>{int(r.get("Quote",0))}</td>' +
                  f'<td>{int(r["Customers"])}</td><td>{fc(r["Sales Amount ($)"])}</td>' +
                  f'<td>{bar(lp,"#1877F2")}</td><td>{bar(sp,"#22c55e")}</td>' +
-                 f'<td>{al:.1f}%</td><td>{oa:.1f}%</td><td>{ol:.1f}%</td></tr>')
+                 f'<td>{al:.1f}%</td><td>{oa:.1f}%</td><td>{ol:.1f}%</td>' +
+                 f'<td>{rf:.1f}%</td><td>{rd:.1f}%</td></tr>')
 
         # Campaign breakdown
         if not t_detail.empty and "Territory" in t_detail.columns:
             cd = t_detail[t_detail["Territory"]==r["Territory"]].groupby("Campaign").agg({
                 "Unique Leads":"sum","New Leads":"sum","Appointments":"sum",
-                "Quote":"sum","Customers":"sum","Sales Amount ($)":"sum"
+                "Quote":"sum","Customers":"sum","Sales Amount ($)":"sum",
+                **{c:"sum" for c in REFUND_COLS}
             }).reset_index().sort_values("Unique Leads", ascending=False)
 
             t_ul = r["Unique Leads"] if r["Unique Leads"] else 1
@@ -606,13 +631,16 @@ with t2:
                 c_al = cr["Appointments"]/cr["Unique Leads"]*100 if cr["Unique Leads"] else 0
                 c_oa = cr["Customers"]/cr["Appointments"]*100    if cr["Appointments"] else 0
                 c_ol = cr["Customers"]/cr["Unique Leads"]*100    if cr["Unique Leads"] else 0
+                c_rf = cr["refunded_leads"]/cr["ordered_leads"]*100          if cr["ordered_leads"] else 0
+                c_rd = cr["cancelled_amount"]/cr["gross_order_amount"]*100   if cr["gross_order_amount"] else 0
                 html += (f'<tr class="{tid}-camp" style="display:none">' +
                          f'<td style="padding-left:28px">{str(cr["Campaign"])}</td>' +
                          f'<td>{int(cr["Unique Leads"])}</td><td>{int(cr["New Leads"])}</td>' +
                          f'<td>{int(cr["Appointments"])}</td><td>{int(cr.get("Quote",0))}</td>' +
                          f'<td>{int(cr["Customers"])}</td><td>{fc(cr["Sales Amount ($)"])}</td>' +
                          f'<td>{bar(c_lp,"#1877F2")}</td><td>{bar(c_sp,"#22c55e")}</td>' +
-                         f'<td>{c_al:.1f}%</td><td>{c_oa:.1f}%</td><td>{c_ol:.1f}%</td></tr>')
+                         f'<td>{c_al:.1f}%</td><td>{c_oa:.1f}%</td><td>{c_ol:.1f}%</td>' +
+                         f'<td>{c_rf:.1f}%</td><td>{c_rd:.1f}%</td></tr>')
 
     html += """</tbody></table>
     <script>
@@ -791,7 +819,7 @@ with t3:
     camp_df[camp_col] = camp_df[camp_col].apply(clean_camp_name)
 
     # Aggregate by campaign
-    num_cols = {c:"sum" for c in ["Spend ($)","CRM Leads","Appointments","Customers","Sales Amount ($)"] if c in camp_df.columns}
+    num_cols = {c:"sum" for c in ["Spend ($)","CRM Leads","Appointments","Customers","Sales Amount ($)"]+REFUND_COLS if c in camp_df.columns}
     camp_agg = camp_df.groupby(camp_col).agg(num_cols).reset_index()
 
     # Filter out campaigns with 0 leads AND the 'Other' bucket if it also has 0 leads
@@ -800,6 +828,8 @@ with t3:
     camp_agg["ROI"]       = camp_agg.apply(lambda r: (r["Sales Amount ($)"]-r["Spend ($)"])/r["Spend ($)"]*100 if r["Spend ($)"]>0 else 0, axis=1)
     camp_agg["APT/Lead"]  = camp_agg.apply(lambda r: r["Appointments"]/r["CRM Leads"]*100 if r["CRM Leads"]>0 else 0, axis=1)
     camp_agg["Order/APT"] = camp_agg.apply(lambda r: r["Customers"]/r["Appointments"]*100 if r["Appointments"]>0 else 0, axis=1)
+    camp_agg["Refund %"]   = camp_agg.apply(lambda r: r["refunded_leads"]/r["ordered_leads"]*100 if r["ordered_leads"]>0 else 0, axis=1)
+    camp_agg["$ Refund %"] = camp_agg.apply(lambda r: r["cancelled_amount"]/r["gross_order_amount"]*100 if r["gross_order_amount"]>0 else 0, axis=1)
     camp_agg["_roi_sort"] = camp_agg["ROI"]
     camp_agg = camp_agg.sort_values(["CRM Leads","Sales Amount ($)","_roi_sort"], ascending=[False,False,False]).drop(columns=["_roi_sort"])
 
@@ -809,6 +839,8 @@ with t3:
     tot_al  = tot["Appointments"]/tot["CRM Leads"]*100 if tot.get("CRM Leads",0)>0 else 0
     tot_oa  = tot["Customers"]/tot["Appointments"]*100 if tot.get("Appointments",0)>0 else 0
 
+    tot_rf = tot["refunded_leads"]/tot["ordered_leads"]*100 if tot.get("ordered_leads",0)>0 else 0
+    tot_rd = tot["cancelled_amount"]/tot["gross_order_amount"]*100 if tot.get("gross_order_amount",0)>0 else 0
     avg_al = camp_agg["APT/Lead"].mean()
     avg_oa = camp_agg["Order/APT"].mean()
 
@@ -821,6 +853,12 @@ with t3:
     def badge_t3(v, avg):
         c = "#065f46" if v>=avg else "#991b1b"
         b = "#d1fae5" if v>=avg else "#fee2e2"
+        return f'<span style="background:{b};color:{c};padding:1px 5px;border-radius:3px;font-size:10px;font-weight:600;">{f2(v)}%</span>'
+
+    def badge_rf(v, bench):
+        # lower refund rate is better, so the colours are the reverse of badge_t3
+        c = "#065f46" if v<=bench else "#991b1b"
+        b = "#d1fae5" if v<=bench else "#fee2e2"
         return f'<span style="background:{b};color:{c};padding:1px 5px;border-radius:3px;font-size:10px;font-weight:600;">{f2(v)}%</span>'
 
     # Build trend data for Chart.js
@@ -837,7 +875,8 @@ with t3:
     # Build trend for each campaign and total
     def get_trend(camp_name=None):
         d = {}
-        for field, col in [("leads","CRM Leads"),("cost","Spend ($)"),("apt","Appointments"),("cust","Customers"),("sales","Sales Amount ($)"),("clicks","Clicks"),("conversions","Conversions")]:
+        for field, col in [("leads","CRM Leads"),("cost","Spend ($)"),("apt","Appointments"),("cust","Customers"),("sales","Sales Amount ($)"),("clicks","Clicks"),("conversions","Conversions"),
+                             ("ordered","ordered_leads"),("refunded","refunded_leads"),("gross","gross_order_amount"),("cancelled","cancelled_amount")]:
             vals = []
             for yr, mo in sel_months:
                 if camp_name:
@@ -871,6 +910,8 @@ with t3:
             f'<td style="{ts}">{badge_t3(r["ROI"],0)}</td>' +
             f'<td style="{ts}">{badge_t3(r["APT/Lead"],avg_al)}</td>' +
             f'<td style="{ts}">{badge_t3(r["Order/APT"],avg_oa)}</td>' +
+            f'<td style="{ts}">{badge_rf(r["Refund %"],tot_rf)}</td>' +
+            f'<td style="{ts}">{badge_rf(r["$ Refund %"],tot_rd)}</td>' +
             f'</tr>')
 
     tbody = ('<tr style="background:#1f2937;color:#fff;font-weight:700;cursor:pointer;" onclick="sel(this,\'__total__\')">' +
@@ -883,6 +924,8 @@ with t3:
              f'<td style="text-align:right;padding:6px 8px;font-size:12px;color:#fff;">{f2(tot_roi)}%</td>' +
              f'<td style="text-align:right;padding:6px 8px;font-size:12px;color:#fff;">{f2(tot_al)}%</td>' +
              f'<td style="text-align:right;padding:6px 8px;font-size:12px;color:#fff;">{f2(tot_oa)}%</td>' +
+             f'<td style="text-align:right;padding:6px 8px;font-size:12px;color:#fff;">{f2(tot_rf)}%</td>' +
+             f'<td style="text-align:right;padding:6px 8px;font-size:12px;color:#fff;">{f2(tot_rd)}%</td>' +
              f'</tr>')
 
     tbody += "".join(dr_t3(r) for _, r in camp_agg.iterrows())
@@ -906,7 +949,7 @@ tr.sel td{background:#dbeafe!important;}
 <thead><tr>
 <th style="text-align:left;color:#fff;min-width:200px;">Campaign</th>
 <th>Cost</th><th>Leads</th><th>APT</th><th>Customers</th>
-<th>Sales</th><th>ROI</th><th>APT/Lead</th><th>Order/APT</th>
+<th>Sales</th><th>ROI</th><th>APT/Lead</th><th>Order/APT</th><th>Refund %</th><th>$ Refund %</th>
 </tr></thead>
 <tbody id="tb">""" + tbody + """</tbody>
 </table></div>
@@ -937,6 +980,8 @@ tr.sel td{background:#dbeafe!important;}
     <button class="mb" onclick="sm('r_al',this)">APT / Leads</button>
     <button class="mb" onclick="sm('r_ca',this)">Customers / APT</button>
     <button class="mb" onclick="sm('r_cl',this)">Customers / Leads</button>
+    <button class="mb" onclick="sm('r_rf',this)">Refund Rate</button>
+    <button class="mb" onclick="sm('r_rd',this)">$ Refund Rate</button>
   </div>
   <div style="position:relative;height:260px;"><canvas id="cc"></canvas></div>
 </div>
@@ -953,7 +998,7 @@ function sel(row,key){
   draw();
 }
 function sm(m,btn){cm=m;document.querySelectorAll('.mb').forEach(function(b){b.classList.remove('on');});btn.classList.add('on');draw();}
-var RATES={r_cc:['conversions','clicks'],r_lc:['leads','conversions'],r_al:['apt','leads'],r_ca:['cust','apt'],r_cl:['cust','leads']};
+var RATES={r_cc:['conversions','clicks'],r_lc:['leads','conversions'],r_al:['apt','leads'],r_ca:['cust','apt'],r_cl:['cust','leads'],r_rf:['refunded','ordered'],r_rd:['cancelled','gross']};
 function sd(d,btn){
   document.querySelectorAll('.md').forEach(function(b){b.classList.remove('on');});
   btn.classList.add('on');
