@@ -220,6 +220,21 @@ try:
                     data[_k][_c] = 0
             data[_k] = clean_numeric(data[_k], REFUND_COLS)
 
+    # From Oct 2026, 'LA & SD' campaigns are reported under the 'LA' campaigns.
+    # Renaming here merges them everywhere (Territory tab, Trends tab, MTD Overview),
+    # because every view sums rows that share a campaign name.
+    LA_SD_MERGE = {
+        "Leads - Interest - LA & SD": "Leads - Interest - LA",
+        "Leads - Broad - LA & SD":    "Leads - Broad - LA",
+    }
+    LA_SD_START = 2026 * 12 + 10   # Oct 2026
+    for _k, _col in [("Campaign Performance", "Campaign Objective"), ("Territory Detail", "Campaign")]:
+        if _k in data and _col in data[_k].columns and {"Year", "Month"} <= set(data[_k].columns):
+            _df = data[_k]
+            _after = (pd.to_numeric(_df["Year"], errors="coerce").fillna(0) * 12
+                      + pd.to_numeric(_df["Month"], errors="coerce").fillna(0)) >= LA_SD_START
+            _df.loc[_after, _col] = _df.loc[_after, _col].astype(str).str.strip().replace(LA_SD_MERGE)
+
 except Exception as e:
     data={}
     st.error(f"❌ Error loading data: {e}")
